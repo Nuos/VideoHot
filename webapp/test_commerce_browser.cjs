@@ -35,13 +35,45 @@ const {chromium}=require('playwright');
   assert.equal(await page.locator('#model').inputValue(),'deepseek-v4-flash');
   assert.equal(await page.locator('#baseUrl').inputValue(),'https://api.deepseek.com');
   assert.equal(await page.locator('#key').inputValue(),'');
-  let testRequest;
-  await page.route('**/api/test_llm',r=>{testRequest=r.request().postDataJSON();return r.fulfill({json:{ok:true,msg:'连接成功'}});});
+  assert.equal(await page.locator('#saveModelConfig').count(),1);
+  let testRequest, savedConfigs=[];
+  await page.route('**/api/config', async r=>{
+    if(r.request().method()==='POST'){
+      const body=r.request().postDataJSON();
+      savedConfigs.push(body);
+    }
+    await r.continue();
+  });
+  await page.route('**/api/test_llm',r=>{
+    testRequest=r.request().postDataJSON();
+    if(testRequest.api_key==='bad-only-key'){
+      return r.fulfill({json:{ok:false,msg:'API Key 无效'}});
+    }
+    return r.fulfill({json:{ok:true,msg:'连接成功'}});
+  });
+  // Failed test must NOT auto-save or clear the input.
+  await page.locator('#key').fill('bad-only-key');
+  await page.getByRole('button',{name:'测试模型连接',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('#modelConnectionResult').textContent.includes('API Key 无效'));
+  assert.equal(savedConfigs.length,0);
+  assert.equal(await page.locator('#key').inputValue(),'bad-only-key');
+  // Successful test auto-saves, clears #key, updates placeholder & refreshes top health card to ok.
   await page.locator('#key').fill('test-only-key');
   await page.getByRole('button',{name:'测试模型连接',exact:true}).click();
-  await page.waitForFunction(()=>document.querySelector('#modelConnectionResult').textContent==='连接成功');
+  await page.waitForFunction(()=>document.querySelector('#modelConnectionResult').textContent.includes('连接成功') && document.querySelector('#modelConnectionResult').textContent.includes('自动保存'));
   assert.equal(testRequest.model,'deepseek-v4-flash');assert.equal(testRequest.api_key,'test-only-key');
+  assert.equal(savedConfigs.length,1);assert.equal(savedConfigs[0].api_key,'test-only-key');
+  assert.equal(await page.locator('#key').inputValue(),'');
+  assert.equal(await page.locator('#key').getAttribute('placeholder'),'已保存，留空不修改');
+  assert.match(await page.locator('#modelConfigStatus').innerText(),/已保存到本机/);
+  await page.waitForFunction(()=>document.querySelector('#healthList li[data-health-key="llm"]')?.classList.contains('health-ok'));
+  // Direct inline save button works for model updates too.
+  await page.locator('#model').fill('deepseek-chat');
+  assert.match(await page.locator('#modelConfigStatus').innerText(),/尚未保存/);
+  await page.locator('#saveModelConfig').click();
+  await page.waitForFunction(()=>document.querySelector('#modelConfigStatus').textContent.includes('已保存到本机'));
+  assert.equal(savedConfigs.length,2);assert.equal(savedConfigs[1].model,'deepseek-chat');
   assert.deepEqual(errors,[]);
-  console.log('PASS: saved-only buttons, sales badge, exact transcript-only highlights, escaped HTML, mobile fit');
+  console.log('PASS: saved-only buttons, sales badge, exact transcript-only highlights, escaped HTML, mobile fit, model save + auto-save on test');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

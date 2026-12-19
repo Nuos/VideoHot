@@ -10,11 +10,19 @@ class ModelConfigTests(unittest.TestCase):
     def test_key_saved_not_returned_and_blank_preserves(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(server,'CONFIG_PATH',Path(tmp)/'config.json'):
             client=server.app.test_client()
-            self.assertEqual(client.post('/api/config',json={'model':'deepseek-v4-flash','provider':'deepseek','base_url':'https://api.deepseek.com','api_key':'test-private-key'}).status_code,200)
+            post_resp=client.post('/api/config',json={'model':'deepseek-v4-flash','provider':'deepseek','base_url':'https://api.deepseek.com','api_key':'test-private-key'})
+            self.assertEqual(post_resp.status_code,200)
+            self.assertTrue(post_resp.json['has_key'])
+            self.assertNotIn('api_key',post_resp.json)
             result=client.get('/api/config').json
             self.assertTrue(result['has_key']);self.assertNotIn('api_key',result)
-            client.post('/api/config',json={'api_key':''})
+            blank_resp=client.post('/api/config',json={'api_key':'   '})
+            self.assertEqual(blank_resp.status_code,200)
+            self.assertTrue(blank_resp.json['has_key'])
             self.assertEqual(server.load_config()['api_key'],'test-private-key')
+            health=server.check_environment_health()
+            llm_item=next(it for it in health['items'] if it['key']=='llm')
+            self.assertEqual(llm_item['status'],'ok')
 
     def _ok(self, content='可用', **choice):
         response=Mock(status_code=200)

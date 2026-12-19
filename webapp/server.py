@@ -1077,7 +1077,7 @@ def set_config():
         md = body["media_dir"].strip()
         cfg["media_dir"] = str(Path(md).expanduser().resolve()) if md else ""
     # api_key 留空表示不修改
-    if body.get("api_key"):
+    if isinstance(body.get("api_key"), str) and body["api_key"].strip():
         cfg["api_key"] = body["api_key"].strip()
     save_config(cfg)
     try:
@@ -1088,6 +1088,11 @@ def set_config():
         pass
     return jsonify(
         ok=True,
+        has_key=bool(cfg.get("api_key")),
+        provider=cfg.get("provider"),
+        model=cfg.get("model"),
+        base_url=cfg.get("base_url"),
+        asr_proofread=bool(cfg.get("asr_proofread", True)),
         vault_path=str(notes.VAULT),
         media_dir=cfg.get("media_dir") or "",
         effective_media_dir=str(app_paths.media_base_dir()),

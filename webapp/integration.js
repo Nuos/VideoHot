@@ -1238,9 +1238,39 @@ function commerceLabel(review){
   return ({suspected:'AI 疑似带货',no_signal:'AI 未发现明显带货',uncertain:'AI 带货待复核',error:'AI 带货分析失败'})[review?.status]||'带货未分析';
 }
 async function testAnalysisConnection(button){
-  button.disabled=true;const status=$('modelConnectionResult');status.textContent='正在测试…';
-  try{const result=await api('test_llm','POST',{provider:$('provider').value,model:$('model').value,base_url:$('baseUrl').value,...($('key').value.trim()?{api_key:$('key').value.trim()}:{})});status.textContent=result.msg;}
-  catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+  button.disabled=true;
+  const status=$('modelConnectionResult');
+  if(status){status.className='cookie-test-result is-loading';status.textContent='正在测试模型连接…';}
+  try{
+    const keyVal=$('key')?.value.trim()||'';
+    const result=await api('test_llm','POST',{
+      provider:$('provider').value,
+      model:$('model').value,
+      base_url:$('baseUrl').value,
+      ...(keyVal?{api_key:keyVal}:{})
+    });
+    if(result && result.ok){
+      const needSave=(typeof isModelConfigDirty==='function' && isModelConfigDirty()) || Boolean(keyVal);
+      if(needSave && typeof saveModelConfig==='function'){
+        try{
+          await saveModelConfig(null,{silentToast:true});
+          if(status){status.className='cookie-test-result is-ok';status.textContent=`${result.msg||'连接成功'} · 配置已自动保存到本机`;}
+          toast('模型连接成功，配置已自动保存到本机');
+        }catch(saveErr){
+          if(status){status.className='cookie-test-result is-ok';status.textContent=`${result.msg||'连接成功'}（自动保存失败：${saveErr.message}，请点「保存模型配置」）`;}
+        }
+      }else{
+        if(status){status.className='cookie-test-result is-ok';status.textContent=result.msg||'连接成功';}
+        window.VcaHealthSync?.refresh?.();
+      }
+    }else{
+      if(status){status.className='cookie-test-result is-err';status.textContent=result?.msg||'连接测试失败';}
+    }
+  }catch(error){
+    if(status){status.className='cookie-test-result is-err';status.textContent=error.message||'连接测试失败';}
+  }finally{
+    button.disabled=false;
+  }
 }
 function commerceBadge(w){
   if(!w.has_transcript&&!w.has_analysis)return '';
